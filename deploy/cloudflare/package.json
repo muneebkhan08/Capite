@@ -1,0 +1,14 @@
+{
+  "name": "capite-cloudflare-launcher",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.0.0"
+  }
+}

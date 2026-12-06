@@ -439,6 +439,7 @@ Capite is useful for creating **AI video captions**, **automatic subtitles**, an
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System processes, thread lifecycle, concurrency model, and data flow.
 - [docs/API.md](docs/API.md) — Full REST API specification with parameter tables, request bodies, and curl examples.
+- [Media worker migration and deployment](docs/WORKER_MIGRATION.md)
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Development setup, branch guidelines, and testing workflow.
 - [llms.txt](llms.txt) — A concise, factual guide for AI assistants and tools that evaluate Capite.
 - [frontend/DESIGN.md](frontend/DESIGN.md) — Oat & Clay design tokens, contrast ratios, and typography rules.

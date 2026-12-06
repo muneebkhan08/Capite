@@ -1,0 +1,28 @@
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: capite-media
+spec:
+  template:
+    spec:
+      taskCount: 1
+      parallelism: 1
+      template:
+        spec:
+          serviceAccountName: capite-media@PROJECT_ID.iam.gserviceaccount.com
+          maxRetries: 0
+          timeoutSeconds: '1860'
+          containers:
+            - name: media
+              image: REGION-docker.pkg.dev/PROJECT_ID/media/worker:VERSION
+              resources:
+                limits:
+                  cpu: '4'
+                  memory: 8Gi
+              env:
+                - name: CONTROL_PLANE_URL
+                  value: https://api.example.com
+                - name: ARTIFACT_HOST
+                  value: ACCOUNT_ID.r2.cloudflarestorage.com
+                - name: JOB_MAX_SECONDS
+                  value: '1800'

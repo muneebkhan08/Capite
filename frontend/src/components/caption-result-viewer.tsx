@@ -39,6 +39,7 @@ import {
   getCaptionJobTranscript,
   rerenderCaptionJob,
   getCaptionJobStatus,
+  getCreatorMedia,
 } from "~/actions/captions";
 import { CAPTION_STYLE_CONFIGS } from "~/lib/caption-styles";
 import { clientEnv } from "~/lib/env";
@@ -117,7 +118,20 @@ export function CaptionResultViewer({ job }: CaptionResultViewerProps) {
   const [showMetadata, setShowMetadata] = useState(false);
 
   // Live preview mode state (false by default so rendered video displays cleanly without HTML overlay)
-  const [isLivePreview, setIsLivePreview] = useState(false);
+  const [isLivePreview, setIsLivePreview] = useState(Boolean(job.creatorProject && !job.outputFileSize));
+  const [creatorMedia, setCreatorMedia] = useState<Awaited<ReturnType<typeof getCreatorMedia>>>(null);
+
+  useEffect(() => {
+    if (!job.creatorProject) return;
+    let current = true;
+    const refresh = async () => {
+      const media = await getCreatorMedia(job.id);
+      if (current) setCreatorMedia(media);
+    };
+    void refresh();
+    const interval = setInterval(refresh, 10 * 60 * 1000);
+    return () => { current = false; clearInterval(interval); };
+  }, [job.creatorProject, job.id, videoVersion]);
 
   const backendBaseUrl = clientEnv.NEXT_PUBLIC_BACKEND_URL;
   const currentStyleConfig = CAPTION_STYLE_CONFIGS[selectedStyle] || CAPTION_STYLE_CONFIGS.hormozi;
@@ -128,12 +142,14 @@ export function CaptionResultViewer({ job }: CaptionResultViewerProps) {
   // Video streaming URL for HTML5 player with cache busting.
   // When Live Preview is enabled, stream the uncaptioned original video so live HTML captions
   // don't duplicate on top of burned-in video subtitles. Otherwise, stream the final captioned video.
-  const videoUrl = job.backendJobId
+  const videoUrl = job.creatorProject
+    ? ((isLivePreview ? creatorMedia?.original : creatorMedia?.rendered ?? creatorMedia?.original) ?? "")
+    : job.backendJobId
     ? `${backendBaseUrl}/api/video/${job.backendJobId}?type=${isLivePreview ? "original" : "captioned"}&v=${videoVersion}`
     : "";
 
   // Direct download URL for downloading the MP4 file
-  const downloadUrl = job.backendJobId
+  const downloadUrl = job.creatorProject ? creatorMedia?.rendered ?? null : job.backendJobId
     ? `${backendBaseUrl}/api/download/${job.backendJobId}`
     : null;
 
@@ -308,13 +324,16 @@ export function CaptionResultViewer({ job }: CaptionResultViewerProps) {
     if (e) e.preventDefault();
     if (!job.backendJobId) return;
 
-    if (hasUnsavedChanges) {
+    if (hasUnsavedChanges || (job.creatorProject && !creatorMedia?.rendered)) {
       const success = await handleRerender();
       if (!success) return;
     }
 
     // Direct browser download with cache buster
-    const targetUrl = `${backendBaseUrl}/api/download/${job.backendJobId}?v=${Date.now()}`;
+    const targetUrl = job.creatorProject
+      ? (await getCreatorMedia(job.id))?.download
+      : `${backendBaseUrl}/api/download/${job.backendJobId}?v=${Date.now()}`;
+    if (!targetUrl) return;
     const a = document.createElement("a");
     a.href = targetUrl;
     a.download = downloadFileName;
@@ -524,11 +543,17 @@ export function CaptionResultViewer({ job }: CaptionResultViewerProps) {
                 </DropdownMenuItem>
 
                 <DropdownMenuItem
-                  onClick={() => {
-                    window.open(
-                      `${backendBaseUrl}/api/export/${job.backendJobId}?format=ass&v=${videoVersion}`,
-                      "_blank"
-                    );
+                  onClick={async () => {
+                    if (!job.creatorProject) {
+                      window.open(`${backendBaseUrl}/api/export/${job.backendJobId}?format=ass&v=${videoVersion}`, "_blank");
+                      return;
+                    }
+                    if ((hasUnsavedChanges || !creatorMedia?.ass) && !await handleRerender()) return;
+                    const url = (await getCreatorMedia(job.id))?.ass;
+                    if (url) {
+                      const response = await fetch(url);
+                      if (response.ok) downloadBlob(await response.text(), "subtitles.ass", "text/plain; charset=utf-8");
+                    }
                   }}
                   className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs cursor-pointer hover:bg-surface-2"
                 >

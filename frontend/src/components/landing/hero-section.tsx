@@ -7,7 +7,7 @@ import { VideoDropzone } from "~/components/video-dropzone";
 import { CaptionStylePicker } from "~/components/caption-style-picker";
 import { CaptionPreview } from "~/components/caption-preview";
 import { ProcessingView } from "~/components/processing-view";
-import { submitCaptionJob } from "~/actions/captions";
+import { finishCreatorUpload, prepareCreatorUpload, submitCaptionJob } from "~/actions/captions";
 import {
   CAPTION_STYLE_CONFIGS,
   DEFAULT_CAPTION_STYLE,
@@ -137,25 +137,37 @@ export function HeroSection() {
       formData.append("backgroundColor", backgroundColor);
     }
 
-    // Simulate upload progress while the server action runs
-    const progressInterval = setInterval(() => {
-      setUploadProgress((prev) => {
-        if (prev === null || prev >= 90) return prev;
-        return prev + 10;
-      });
-    }, 300);
+    async function upload() {
+      if (!file) return { error: "Choose a video to upload" };
+      const extension = file.name.split(".").pop()?.toLowerCase();
+      const contentType = file.type || (extension === "mov" ? "video/quicktime" :
+        extension === "webm" ? "video/webm" : "video/mp4");
+      const prepared = await prepareCreatorUpload({ name: file.name, size: file.size, contentType });
+      if (!prepared) return submitCaptionJob(formData);
+      if (!prepared.urls) return { error: prepared.error ?? "Upload could not be prepared" };
+      for (const [index, url] of prepared.urls.entries()) {
+        const part = file.slice(index * prepared.partBytes, (index + 1) * prepared.partBytes);
+        const response = await fetch(url, { method: "PUT", body: part });
+        if (!response.ok) return { error: "A video upload part failed" };
+        setUploadProgress(Math.min(99, Math.round((index + 1) / prepared.urls.length * 100)));
+      }
+      const fields = Object.fromEntries([...formData.entries()].filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ));
+      return finishCreatorUpload(prepared.projectId, prepared.assetId, fields);
+    }
 
-    const result = await submitCaptionJob(formData);
-    clearInterval(progressInterval);
+    const result = await upload().catch(() => ({ error: "Video upload failed" }));
 
     if ("error" in result) {
-      setError(result.error);
+      setError(result.error ?? "Video upload failed");
       setViewState("idle");
       setUploadProgress(null);
       return;
     }
 
     setUploadProgress(100);
+    if (!result.jobId) return;
     setJobId(result.jobId);
     setViewState("processing");
     setUploadProgress(null);

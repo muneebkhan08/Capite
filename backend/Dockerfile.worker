@@ -1,0 +1,16 @@
+FROM python:3.12-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-liberation fonts-noto-core fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements-worker.txt .
+RUN --mount=type=secret,id=proxy_ca \
+    if [ -r /run/secrets/proxy_ca ]; then export PIP_CERT=/run/secrets/proxy_ca; fi; \
+    pip install --no-cache-dir -r requirements-worker.txt
+COPY media_worker ./media_worker
+COPY caption_job.py caption_styles.py caption-styles.config.json subtitles.py subtitle_utils.py ./
+RUN useradd --uid 10001 --create-home worker \
+    && install -d -o worker -g worker /home/worker/cache \
+    && chmod -R a+rX /app
+USER 10001
+ENV PYTHONUNBUFFERED=1 HF_HUB_DISABLE_XET=1
+CMD ["python", "-m", "media_worker.entrypoints", "batch"]

@@ -41,6 +41,7 @@ def generate_ass(
     background_color: str | None = None,
     font_style: str | None = None,
     text_casing: str | None = None,
+    fallback_font: str | None = None,
 ) -> bool:
     """Generate an ASS subtitle file with styled word-by-word animations.
 
@@ -235,7 +236,7 @@ def generate_ass(
     elif is_latin_language(language):
         new_style.fontname = style_config.font_name
     else:
-        new_style.fontname = style_config.font_name_fallback
+        new_style.fontname = fallback_font or style_config.font_name_fallback
 
     # Font weight override
     if font_weight in ("light", "regular"):

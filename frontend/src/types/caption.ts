@@ -94,6 +94,7 @@ export interface CaptionStyleConfig {
 }
 
 export interface CaptionJob {
+  creatorProject?: boolean;
   id: string;
   displayName: string | null;
   originalFileName: string;

@@ -42,3 +42,11 @@ Thumbs.db
 # Docker
 docker-compose.override.yml
 package-lock.json
+
+# Control plane build and generated Prisma client
+/api/dist/
+/api/src/generated/
+!/api/package-lock.json
+
+/.env.worker
+!/deploy/cloudflare/package-lock.json

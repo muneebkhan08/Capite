@@ -120,6 +120,7 @@ def generate_ass_from_transcript(
     background_color: str | None = None,
     font_style: str | None = None,
     text_casing: str | None = None,
+    fallback_font: str | None = None,
 ) -> bool:
     """Generate an ASS subtitle file from a transcript dict.
 
@@ -147,6 +148,7 @@ def generate_ass_from_transcript(
         background_color=background_color,
         font_style=font_style,
         text_casing=text_casing,
+        **({"fallback_font": fallback_font} if fallback_font else {}),
     )
 
 

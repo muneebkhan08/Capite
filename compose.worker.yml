@@ -1,0 +1,75 @@
+name: capite-worker
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: capite
+      POSTGRES_USER: capite
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./api/prisma/migrations/20261206000000_media_control_plane/migration.sql:/docker-entrypoint-initdb.d/00-control-plane.sql:ro
+      - ./api/prisma/migrations/20261206000001_project_archiving/migration.sql:/docker-entrypoint-initdb.d/01-project-archiving.sql:ro
+      - ./api/prisma/migrations/20261206000002_usage/migration.sql:/docker-entrypoint-initdb.d/02-usage.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U capite -d capite"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: capite
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
+    volumes: ["rabbitmq:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  api:
+    build: { context: ., dockerfile: api/Dockerfile }
+    env_file: ${CAPITE_WORKER_ENV_FILE:-.env.worker}
+    environment:
+      PORT: 4000
+      COMPUTE_PROVIDER: rabbitmq
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    ports: ["127.0.0.1:4000:4000"]
+  orchestrator:
+    build: { context: ., dockerfile: api/Dockerfile }
+    command: ["node", "dist/orchestrator.js"]
+    env_file: ${CAPITE_WORKER_ENV_FILE:-.env.worker}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: on-failure
+  worker:
+    build: { context: ./backend, dockerfile: Dockerfile.worker }
+    command: ["python", "-m", "media_worker.entrypoints", "consume"]
+    environment:
+      AMQP_URL: ${AMQP_URL:?set AMQP_URL}
+      CONTROL_PLANE_URL: http://api:4000
+      ALLOW_INSECURE_CONTROL_PLANE: "1"
+      ARTIFACT_HOST: ${ARTIFACT_HOST:?set ARTIFACT_HOST}
+      HF_HOME: /home/worker/cache
+    volumes: ["whisper:/home/worker/cache"]
+    tmpfs: ["/tmp:size=2147483648,mode=1777"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      orchestrator: { condition: service_started }
+    restart: on-failure
+volumes:
+  postgres:
+  rabbitmq:
+  whisper:

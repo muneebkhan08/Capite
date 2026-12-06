@@ -1,6 +1,9 @@
 "use server";
 
-import { db } from "~/lib/db";
+import {
+  api, creatorEnabled, enqueueRender, loadMedia, loadProject, loadProjects,
+  loadTranscript, projectPath, toCaptionJob,
+} from "~/lib/creator-api";
 import { env } from "~/lib/env";
 import type {
   CaptionJob,
@@ -77,7 +80,9 @@ const TERMINAL_STATUSES: CaptionJobStatus[] = ["completed", "failed"];
 export async function submitCaptionJob(
   formData: FormData
 ): Promise<{ jobId: string } | { error: string }> {
+  if (creatorEnabled) return { error: "Use Creator Studio multipart upload" };
   try {
+    const { db } = await import("~/lib/db");
     const file = formData.get("file") as File | null;
     const captionStyle = formData.get("captionStyle") as string | null;
     const captionPosition = formData.get("captionPosition") as string | null;
@@ -181,6 +186,8 @@ export async function getCaptionJobStatus(
   jobId: string,
   forceRefresh = false
 ): Promise<CaptionJob | null> {
+  if (creatorEnabled) return loadProject(jobId).then(project => toCaptionJob(project, true)).catch(() => null);
+  const { db } = await import("~/lib/db");
   const job = await db.captionJob.findUnique({ where: { id: jobId } });
   if (!job) return null;
 
@@ -224,6 +231,11 @@ export async function getCaptionJobStatus(
 }
 
 export async function getCaptionJobs(): Promise<CaptionJob[]> {
+  if (creatorEnabled) {
+    const rows = await loadProjects().catch(() => []);
+    return (await Promise.all(rows.map(row => toCaptionJob(row, false)))).filter(job => job !== null);
+  }
+  const { db } = await import("~/lib/db");
   const jobs = await db.captionJob.findMany({
     orderBy: { createdAt: "desc" },
   });
@@ -233,12 +245,16 @@ export async function getCaptionJobs(): Promise<CaptionJob[]> {
 export async function getCaptionJobById(
   jobId: string
 ): Promise<CaptionJob | null> {
+  if (creatorEnabled) return loadProject(jobId).then(project => toCaptionJob(project, false)).catch(() => null);
+  const { db } = await import("~/lib/db");
   const job = await db.captionJob.findUnique({ where: { id: jobId } });
   if (!job) return null;
   return mapPrismaJobToType(job);
 }
 
 export async function deleteCaptionJob(jobId: string): Promise<void> {
+  if (creatorEnabled) { await api(projectPath(jobId), "DELETE"); return; }
+  const { db } = await import("~/lib/db");
   const job = await db.captionJob.findUnique({ where: { id: jobId } });
   if (!job) return;
 
@@ -258,6 +274,8 @@ export async function deleteCaptionJob(jobId: string): Promise<void> {
 export async function getCaptionJobTranscript(
   jobId: string
 ): Promise<TranscriptData | null> {
+  if (creatorEnabled) return loadTranscript(jobId).catch(() => null);
+  const { db } = await import("~/lib/db");
   const job = await db.captionJob.findUnique({ where: { id: jobId } });
   if (!job || !job.backendJobId) return null;
 
@@ -278,6 +296,11 @@ export async function rerenderCaptionJob(
   jobId: string,
   payload: RerenderJobRequest
 ): Promise<{ success: boolean; error?: string }> {
+  if (creatorEnabled) {
+    try { await enqueueRender(jobId, payload); return { success: true }; }
+    catch (error) { return { success: false, error: error instanceof Error ? error.message : "Render failed" }; }
+  }
+  const { db } = await import("~/lib/db");
   const job = await db.captionJob.findUnique({ where: { id: jobId } });
   if (!job || !job.backendJobId) {
     return { success: false, error: "Job not found" };
@@ -326,3 +349,35 @@ export async function rerenderCaptionJob(
   }
 }
 
+
+export async function prepareCreatorUpload(file: { name: string; size: number; contentType: string }) {
+  if (!creatorEnabled) return null;
+  try {
+    const project = await api<{ id: string }>("/projects", "POST", { name: file.name });
+    const path = projectPath(project.id);
+    const asset = await api<{ id: string; partBytes: number }>(`${path}/uploads`, "POST", {
+      bytes: file.size, contentType: file.contentType,
+    });
+    return { projectId: project.id, assetId: asset.id, partBytes: asset.partBytes,
+      urls: await api<string[]>(`${path}/uploads/${asset.id}/parts`) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Upload failed" };
+  }
+}
+
+export async function finishCreatorUpload(projectId: string, assetId: string, fields: Record<string, string>) {
+  try {
+    const path = projectPath(projectId);
+    await api(`${path}/uploads/${encodeURIComponent(assetId)}/complete`, "POST");
+    const settings = { ...fields, captionPosition: Number(fields.captionPosition) };
+    Reflect.deleteProperty(settings, "durationSeconds");
+    await api(`${path}/jobs`, "POST", { assetId, kind: "TRANSCRIBE", requestKey: assetId, settings });
+    return { jobId: projectId };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Upload failed" };
+  }
+}
+
+export async function getCreatorMedia(id: string) {
+  return creatorEnabled ? loadMedia(id).catch(() => null) : null;
+}

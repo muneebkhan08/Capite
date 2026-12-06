@@ -1,0 +1,25 @@
+{
+  "name": "capite-media-launcher",
+  "main": "worker.ts",
+  "compatibility_date": "2026-09-01",
+  "vars": {
+    "CONTROL_PLANE_URL": "https://api.example.com",
+    "ARTIFACT_HOST": "replace.r2.cloudflarestorage.com",
+    "JOB_MAX_SECONDS": "1800"
+  },
+  "containers": [
+    {
+      "class_name": "MediaContainer",
+      "name": "capite-media-container",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "worker": {
+          "dockerfile": "../../backend/Dockerfile.worker",
+          "build_context": "../../backend"
+        }
+      }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "MEDIA", "class_name": "MediaContainer" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MediaContainer"] }]
+}
